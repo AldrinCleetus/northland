@@ -402,3 +402,78 @@ test('chart & KPI drill-down opens Transactions with matching filters applied', 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('date range update refreshes Overview & Insights and category click drills down to Transactions', async ({
+  page,
+}) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'northland-e2e-insights-'));
+  try {
+    const ds = createSyntheticDataset();
+    ds.transactions.push(
+      {
+        id: 'nov-income',
+        tags: ['finance', 'income'],
+        date: '2026-11-10',
+        time: '10:00',
+        amount: 25000,
+        type: 'income',
+        name: 'Nov Salary',
+        category: 'Income',
+        source: 'Acme',
+        account: 'HDFC-UPI',
+        origin: 'manual',
+        status: 'confirmed',
+      },
+      {
+        id: 'nov-food',
+        tags: ['finance', 'expense'],
+        date: '2026-11-12',
+        time: '12:30',
+        amount: 1200,
+        type: 'expense',
+        name: 'Team Bistro',
+        category: 'Food',
+        account: 'HDFC-UPI',
+        origin: 'manual',
+        status: 'confirmed',
+      }
+    );
+
+    const zipPath = path.join(tmpDir, 'insights-test.zip');
+    fs.writeFileSync(zipPath, await datasetToZipBytes(ds, 'everything'));
+
+    await page.goto('/');
+    await page.getByTestId('dataset-file-input').setInputFiles(zipPath);
+
+    // Filter date range to November only
+    await page.getByTestId('overview-date-from').fill('2026-11-01');
+    await page.getByTestId('overview-date-to').fill('2026-11-30');
+    await expect(page.getByTestId('kpi-income-card')).toContainText('₹25,000');
+    await expect(page.getByTestId('kpi-expense-card')).toContainText('₹1,200');
+    await expect(page.getByTestId('spending-by-category-chart')).toContainText('Food');
+
+    // Toggle compare to previous period
+    await page.getByTestId('compare-prev-toggle').check();
+    await expect(page.getByTestId('kpi-income-card')).toContainText('vs prev');
+
+    // Visit Insights tab & verify sections render cleanly
+    await page.getByTestId('tab-insights').click();
+    await expect(page.getByTestId('insights-category-trend')).toBeVisible();
+    await expect(page.getByTestId('insights-calendar-heatmap')).toBeVisible();
+    await expect(page.getByTestId('insights-account-usage')).toBeVisible();
+
+    // Return to Overview, click category bar -> lands on Transactions with Food + Nov range
+    await page.getByRole('button', { name: 'Overview' }).click();
+    await page
+      .getByTestId('spending-by-category-chart')
+      .locator('.recharts-bar-rectangle')
+      .first()
+      .click();
+    await expect(page.getByTestId('tx-filter-category')).toHaveValue('Food');
+    await expect(page.getByTestId('tx-date-from')).toHaveValue('2026-11-01');
+    await expect(page.getByTestId('tx-date-to')).toHaveValue('2026-11-30');
+    await expect(page.getByTestId('tx-filtered-summary')).toContainText('1 matching');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

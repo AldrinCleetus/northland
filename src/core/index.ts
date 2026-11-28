@@ -6,6 +6,7 @@ export * from './excel';
 export * from './dedupe';
 export * from './rules';
 export * from './stats';
+export * from './insights';
 export * from './accounts';
 export * from './filters';
 export * from './presets';

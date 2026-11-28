@@ -1,9 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -13,6 +18,7 @@ import { Pencil, Plus, RotateCcw, Trash2, GitMerge, ArrowRightLeft } from 'lucid
 import {
   Account,
   AccountKind,
+  CATEGORY_COLOR_PALETTE,
   createDefaultTransactionFilters,
   Dataset,
   filterAndSortTransactions,
@@ -23,12 +29,15 @@ import {
   TransactionFilterState,
   TransactionType,
   WealthSummary,
+  WealthTimeline,
 } from '../../core';
 import { DARK_TOOLTIP_PROPS, formatINR } from './OverviewStats';
 
 interface WealthViewProps {
   dataset: Dataset;
   wealth: WealthSummary;
+  timeline: WealthTimeline;
+  totalRemainingDebt: number;
   accountUndoLabel: string | null;
   onAddSnapshot: (snapshot: Snapshot) => void;
   onAddAccount: (account: Account) => void;
@@ -65,6 +74,8 @@ const KIND_COLORS: Record<string, string> = {
 export const WealthView: React.FC<WealthViewProps> = ({
   dataset,
   wealth,
+  timeline,
+  totalRemainingDebt,
   accountUndoLabel,
   onAddSnapshot,
   onAddAccount,
@@ -257,7 +268,19 @@ export const WealthView: React.FC<WealthViewProps> = ({
             {formatINR(wealth.netWorth)}
           </div>
           <div className="kpi-sub">
-            {wealth.accounts.length} active account(s)
+            {wealth.accounts.length} active account(s) (before EMIs/debts)
+          </div>
+        </div>
+        <div className="kpi-card" data-testid="net-worth-after-debts-card">
+          <div className="kpi-label">Net Worth After Debts</div>
+          <div
+            className={`kpi-value ${wealth.netWorth - totalRemainingDebt >= 0 ? 'positive' : 'negative'}`}
+            data-testid="net-worth-after-debts-value"
+          >
+            {formatINR(wealth.netWorth - totalRemainingDebt)}
+          </div>
+          <div className="kpi-sub">
+            After subtracting {formatINR(totalRemainingDebt)} remaining debts
           </div>
         </div>
         {wealth.byKind.map((k) => (
@@ -714,6 +737,79 @@ export const WealthView: React.FC<WealthViewProps> = ({
           </div>
         </div>
       )}
+
+      <div className="charts-grid" style={{ marginBottom: 16 }}>
+        <div className="card" data-testid="wealth-net-worth-timeline">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+            <h3 style={{ margin: 0 }}>Net Worth Over Time</h3>
+            {timeline.earliestSnapshotDate && (
+              <span className="muted" style={{ fontSize: '0.74rem' }}>
+                Only dates ≥ earliest snapshot ({timeline.earliestSnapshotDate})
+              </span>
+            )}
+          </div>
+          {timeline.points.length === 0 ? (
+            <div className="empty-state">
+              Enter at least one balance snapshot to plot net worth over time (only dates on or after the earliest snapshot are shown).
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={240}>
+              <LineChart data={timeline.points}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#262c3d" />
+                <XAxis dataKey="date" stroke="#8d96ab" fontSize={11} />
+                <YAxis stroke="#8d96ab" fontSize={11} />
+                <Tooltip {...DARK_TOOLTIP_PROPS} formatter={(val) => formatINR(Number(val))} />
+                <Line
+                  type="monotone"
+                  dataKey="netWorth"
+                  name="Net Worth"
+                  stroke="#4f8cff"
+                  strokeWidth={2.5}
+                  dot={{ r: 2 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+
+        <div className="card" data-testid="wealth-accounts-timeline">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+            <h3 style={{ margin: 0 }}>Account Balances Stacked Over Time</h3>
+            {timeline.earliestSnapshotDate && (
+              <span className="muted" style={{ fontSize: '0.74rem' }}>
+                From {timeline.earliestSnapshotDate} (negative = owed)
+              </span>
+            )}
+          </div>
+          {timeline.points.length === 0 || timeline.accountNames.length === 0 ? (
+            <div className="empty-state">No snapshot history yet to stack account balances.</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={240}>
+              <AreaChart data={timeline.points}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#262c3d" />
+                <XAxis dataKey="date" stroke="#8d96ab" fontSize={11} />
+                <YAxis stroke="#8d96ab" fontSize={11} />
+                <Tooltip {...DARK_TOOLTIP_PROPS} formatter={(val) => formatINR(Number(val))} />
+                <Legend />
+                {timeline.accountNames.map((acc, idx) => {
+                  const color = CATEGORY_COLOR_PALETTE[idx % CATEGORY_COLOR_PALETTE.length];
+                  return (
+                    <Area
+                      key={acc}
+                      type="monotone"
+                      dataKey={acc}
+                      stackId="acc"
+                      stroke={color}
+                      fill={color}
+                      fillOpacity={0.35}
+                    />
+                  );
+                })}
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </div>
 
       <div className="two-col">
         <div className="card" data-testid="wealth-kind-chart">

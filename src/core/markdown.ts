@@ -115,12 +115,20 @@ export function sanitizeFilenamePart(name: string): string {
     .slice(0, 80) || 'Untitled';
 }
 
-export function computeTransactionShortId(tx: Transaction): string {
-  if (tx.utr && tx.utr.trim()) return shortHash6(`utr:${tx.utr.trim()}`);
-  if (tx.txn_id && tx.txn_id.trim()) return shortHash6(`txnid:${tx.origin}:${tx.txn_id.trim()}`);
-  if (tx.id && tx.id.trim()) return shortHash6(`id:${tx.id.trim()}`);
-  const rnd = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
-  return rnd;
+/**
+ * Sanitize a transaction note's name component:
+ * removes / \ : * ? " < > | and # ^ [ ], collapses whitespace,
+ * trims spaces & trailing dots, caps at 80 chars, falls back to "Transaction".
+ */
+export function sanitizeTransactionFilenamePart(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|#^\[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\.+$/g, '')
+    .trim();
+  const capped = cleaned.slice(0, 80).trim().replace(/\.+$/g, '').trim();
+  return capped || 'Transaction';
 }
 
 export function buildTransactionRelativePath(tx: Transaction): string {
@@ -128,12 +136,8 @@ export function buildTransactionRelativePath(tx: Transaction): string {
   const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(tx.date) ? tx.date : '1970-01-01';
   const year = dateStr.slice(0, 4);
   const yearMonth = dateStr.slice(0, 7);
-  const hhmm = tx.time && /^\d{1,2}:\d{2}$/.test(tx.time.trim())
-    ? tx.time.trim().padStart(5, '0').replace(':', '')
-    : '0000';
-  const safeName = sanitizeFilenamePart(tx.name);
-  const shortId = computeTransactionShortId(tx);
-  return `Transactions/${year}/${yearMonth}/${dateStr} ${hhmm} ${safeName} ${shortId}.md`;
+  const safeName = sanitizeTransactionFilenamePart(tx.name);
+  return `Transactions/${year}/${yearMonth}/${dateStr} ${safeName}.md`;
 }
 
 export function buildDebtRelativePath(debt: Debt): string {
@@ -404,6 +408,64 @@ function serializePresetsConfigMarkdown(dataset: Dataset): string {
   );
 }
 
+function allocateTransactionRelativePaths(
+  dataset: Dataset,
+  addedTxnIds?: Set<string>
+): Map<Transaction, string> {
+  const allocated = new Map<Transaction, string>();
+  const usedLower = new Set<string>([
+    '_config/accounts.md',
+    '_config/categories.md',
+    '_config/rules.md',
+    '_config/snapshots.md',
+    '_config/presets.md',
+  ]);
+  for (const debt of dataset.debts) {
+    usedLower.add(buildDebtRelativePath(debt).toLowerCase());
+  }
+  for (const rec of dataset.recurring) {
+    usedLower.add(buildRecurringRelativePath(rec).toLowerCase());
+  }
+
+  // 1. Preserve existing notes' filePath verbatim first (never renamed/overwritten)
+  for (const tx of dataset.transactions) {
+    if (tx.filePath) {
+      allocated.set(tx, tx.filePath);
+      usedLower.add(tx.filePath.toLowerCase());
+    }
+  }
+
+  // 2. Allocate paths for existing non-filePath rows before newly added rows
+  const assignUnique = (tx: Transaction) => {
+    const baseRel = buildTransactionRelativePath(tx);
+    let candidate = baseRel;
+    if (usedLower.has(candidate.toLowerCase())) {
+      const ext = '.md';
+      const stem = candidate.endsWith(ext) ? candidate.slice(0, -ext.length) : candidate;
+      let n = 2;
+      while (usedLower.has(`${stem} ${n}${ext}`.toLowerCase())) {
+        n++;
+      }
+      candidate = `${stem} ${n}${ext}`;
+    }
+    usedLower.add(candidate.toLowerCase());
+    allocated.set(tx, candidate);
+  };
+
+  for (const tx of dataset.transactions) {
+    if (!tx.filePath && !(addedTxnIds && addedTxnIds.has(tx.id))) {
+      assignUnique(tx);
+    }
+  }
+  for (const tx of dataset.transactions) {
+    if (!tx.filePath && addedTxnIds && addedTxnIds.has(tx.id)) {
+      assignUnique(tx);
+    }
+  }
+
+  return allocated;
+}
+
 /**
  * Convert a Dataset to a map of `Finance/...` paths -> UTF-8 markdown strings.
  * Supports `everything` and `new_only` (including `_updated/` for modified existing files).
@@ -416,6 +478,7 @@ export function datasetToFileMap(
   const dataset = ensureLinkedNotesExist(rawDataset);
   const files = new Map<string, string>();
   const prefix = 'Finance/';
+  const relPaths = allocateTransactionRelativePaths(dataset, changes?.addedTxnIds);
 
   if (mode === 'everything' || !changes) {
     // Config files
@@ -474,21 +537,9 @@ export function datasetToFileMap(
       files.set(`${prefix}${rel}`, serializeRecurringMarkdown(rec));
     }
 
-    const usedPaths = new Set<string>(files.keys());
     for (const tx of dataset.transactions) {
-      let rel = buildTransactionRelativePath(tx);
-      let fullPath = `${prefix}${rel}`;
-      // Collision guard when no filePath was assigned
-      if (!tx.filePath && usedPaths.has(fullPath)) {
-        const ext = '.md';
-        const base = fullPath.slice(0, -ext.length);
-        let n = 2;
-        while (usedPaths.has(`${base}-${n}${ext}`)) n++;
-        fullPath = `${base}-${n}${ext}`;
-        rel = fullPath.slice(prefix.length);
-      }
-      usedPaths.add(fullPath);
-      files.set(fullPath, serializeTransactionMarkdown(tx));
+      const rel = relPaths.get(tx) ?? buildTransactionRelativePath(tx);
+      files.set(`${prefix}${rel}`, serializeTransactionMarkdown(tx));
     }
     return files;
   }
@@ -496,21 +547,11 @@ export function datasetToFileMap(
   // new_only mode:
   // New transactions + newly created Debts/ and Recurring/ go directly under Finance/
   // Changed existing files (transactions, debts, recurring, or config) go under Finance/_updated/
-  const usedNewPaths = new Set<string>();
   for (const tx of dataset.transactions) {
+    const rel = relPaths.get(tx) ?? buildTransactionRelativePath(tx);
     if (changes.addedTxnIds.has(tx.id)) {
-      let rel = buildTransactionRelativePath(tx);
-      let fullPath = `${prefix}${rel}`;
-      if (usedNewPaths.has(fullPath)) {
-        const base = fullPath.slice(0, -3);
-        let n = 2;
-        while (usedNewPaths.has(`${base}-${n}.md`)) n++;
-        fullPath = `${base}-${n}.md`;
-      }
-      usedNewPaths.add(fullPath);
-      files.set(fullPath, serializeTransactionMarkdown(tx));
+      files.set(`${prefix}${rel}`, serializeTransactionMarkdown(tx));
     } else if (changes.updatedTxnIds.has(tx.id)) {
-      const rel = buildTransactionRelativePath(tx);
       files.set(`${prefix}_updated/${rel}`, serializeTransactionMarkdown(tx));
     }
   }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link2, Pencil } from 'lucide-react';
 import {
   RecurringEntry,
+  RecurringInsights,
   RecurringKind,
   RecurringSuggestion,
   RecurringSummary,
@@ -12,6 +13,7 @@ import { EntitySelectWithAdd } from './EntitySelectWithAdd';
 
 interface RecurringViewProps {
   summaries: RecurringSummary[];
+  insights: RecurringInsights;
   suggestions: RecurringSuggestion[];
   categories: string[];
   draftFromTx: Partial<RecurringEntry> | null;
@@ -25,6 +27,7 @@ interface RecurringViewProps {
 
 export const RecurringView: React.FC<RecurringViewProps> = ({
   summaries,
+  insights,
   suggestions,
   categories,
   draftFromTx,
@@ -118,10 +121,21 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
   return (
     <div>
       <div className="kpi-grid">
-        <div className="kpi-card">
+        <div className="kpi-card" data-testid="recurring-committed-card">
           <div className="kpi-label">Monthly Committed</div>
           <div className="kpi-value">{formatINR(monthlyCommitted)}</div>
-          <div className="kpi-sub">{activeSummaries.length} active entries</div>
+          <div className="kpi-sub">
+            Subs {formatINR(insights.subscriptionMonthly)} · Bills {formatINR(insights.billMonthly)} ({activeSummaries.length} active)
+          </div>
+        </div>
+        <div className="kpi-card" data-testid="recurring-annualized-card">
+          <div className="kpi-label">Annualized Cost</div>
+          <div className="kpi-value">{formatINR(insights.annualizedCost)}</div>
+          <div className="kpi-sub">
+            {insights.pctOfIncome !== null
+              ? `${insights.pctOfIncome}% of monthly income`
+              : 'No income in selected range'}
+          </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Alerts</div>
@@ -138,6 +152,44 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
           <div className="kpi-value">{suggestions.length}</div>
           <div className="kpi-sub">Payees repeating 3+ months</div>
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }} data-testid="recurring-upcoming-30d">
+        <h3 style={{ margin: '0 0 10px', fontSize: '0.96rem' }}>
+          Next 30 Days Upcoming Charges ({insights.upcomingNext30Days.length})
+        </h3>
+        {insights.upcomingNext30Days.length === 0 ? (
+          <div className="empty-state">No upcoming recurring charges expected in the next 30 days.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {insights.upcomingNext30Days.map((u, i) => (
+              <div
+                key={`${u.date}-${u.name}-${i}`}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  background: 'var(--bg)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="muted" style={{ fontSize: '0.82rem' }}>
+                    {u.date}
+                  </span>
+                  <strong>{u.name}</strong>
+                  <span className="badge">{u.kind}</span>
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>
+                    {u.cadence}
+                  </span>
+                </div>
+                <strong>{formatINR(u.amount)}</strong>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {suggestions.length > 0 && (

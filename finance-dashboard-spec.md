@@ -50,7 +50,7 @@ status: auto              # auto | review | confirmed
 notes: ""
 ```
 
-Filename: `YYYY-MM-DD HHmm <name> <short-id>.md`. Strip all Notion UUIDs.
+Filename: `YYYY-MM-DD <name>.md` (sanitized, capped at 80 chars, fallback `Transaction`; collisions append ` 2`, ` 3`, ... checked case-insensitively against all existing + new notes). Existing files keep their paths forever. Strip all Notion UUIDs.
 Body of the md is free text. The app ignores it and preserves it on export.
 
 ### 3.2 Config files (`_config/` in the zip, one sheet each in Excel)
@@ -90,7 +90,7 @@ Finance/
     ├── 2025/
     └── 2026/
         └── 2026-11/
-            └── 2026-11-03 1432 Lunch 4d5e6f.md
+            └── 2026-11-03 Lunch.md
 ```
 
 - **Transactions** are grouped `year/year-month/`. Month folders keep each folder to roughly 60-100 files, so Obsidian's file explorer and search stay fast with thousands of notes.
@@ -99,7 +99,7 @@ Finance/
 - **Names must be unique** across Debts/ and Recurring/, because the note name is the link target. The app reads both `[[Name]]` and plain `Name` on import, always writes `[[Name]]` on export, and creates the note whenever it creates a debt or recurring entry, so no link is left unresolved.
 - **Still plain strings:** `category`, `account` and `source` (and the `_config` lists), to keep things simple. Decided: no wikilinks for these.
 - **`_config` files** are single md files. Each holds its list as a YAML list in the frontmatter (for example `rules.md` has a `rules:` list). Body text is free and preserved.
-- **Short id** in the transaction filename is the first 6 characters of a hash of `utr`, else `txn_id`, else a random id (manual and Notion rows). It only prevents filename collisions.
+- **Collision numbering (no short id in new filenames):** Newly created notes use `YYYY-MM-DD <name>.md`. When another note with the same date and name already exists (checked case-insensitively across loaded dataset notes and notes added in the session), the new note appends ` 2`, ` 3`, etc. before `.md`. Existing notes never get renamed or moved even when `name` is edited.
 - **Identity comes from frontmatter, not the filename or folder.** Renaming or moving a transaction note in Obsidian is safe. On export, new transactions are written into the folder matching their date. Existing files are never moved or renamed.
 - **Excel equivalent:** one workbook with sheets Transactions, Accounts, Categories, Debts, Recurring, Rules, Snapshots. Cells hold plain names (no brackets), and the app adds `[[ ]]` when writing a zip. There are no year/month folders there, and the `date` column carries the same information.
 
@@ -140,7 +140,7 @@ The user adds files to Obsidian manually and does not want duplicates anywhere, 
 
 - **Everything:** the full merged dataset, same format as the input.
 - **New only (default for zip):** only what this session added. That means new transactions, plus any newly created `Debts/` and `Recurring/` notes. "New" means not matched by the dedupe key against the dataset that was loaded.
-  - The zip keeps the same layout (`Finance/Transactions/year/year-month/...`), so extracting it over the vault's `Finance/` folder merges cleanly. Filenames carry a unique short id, so nothing collides.
+  - The zip keeps the same layout (`Finance/Transactions/year/year-month/...`), so extracting it over the vault's `Finance/` folder merges cleanly. Filenames use `YYYY-MM-DD <name>.md` and avoid collisions case-insensitively (` 2`, ` 3`, ...), so nothing collides or overwrites existing notes.
   - Existing notes that were *changed* in the session (for example a recurring entry ended, a debt completed) are not mixed in. They go in a separate `_updated/` folder using the same relative paths, so the user overwrites them deliberately. If nothing changed, the folder is not created.
 - Excel has the same two modes: all rows, or new rows only.
 
@@ -324,13 +324,13 @@ ended:                    # empty while active; no required end date
 
 ## 10. Dashboard
 
-- Overall stats with date-range filtering (month, custom range, all time).
-- All Transactions view with persistent session filters (date range, category, account, type, status, debt, recurring, min/max amount, free-text search), sorting, pagination, filtered result count and total, and inline editing.
+- Overview tab with global date-range filtering, compare-to-previous-period deltas, summary KPIs (income, spending, net saved, savings rate, avg/day, projected current month-end), monthly income vs spending + net line, category top 8 + Other, cumulative this-month vs last-month spending, and top 10 payees with click-to-drill-down.
+- Insights tab: category trend (top 6 + Other stacked by month), category change comparison (vs previous period & 3-month average), calendar spending heatmap, weekday & hour spending (skipping rows without time), largest 10 & unusual spending (>3× payee median with ≥3 priors), income by source & monthly income/spending ratio, account usage donut, and data quality cards linking to review queue.
+- All Transactions view with persistent session filters (date range, category, account, account kind, type, status, debt, recurring, min/max amount, free-text search), sorting, pagination, filtered result count and total, quick-add presets, and inline editing.
 - Rules tab for managing `_config/rules.md` rules and re-applying rules to `review` rows.
-- Spending by category and over time, income vs expense, net.
-- Wealth distribution (section 9).
-- Ongoing EMIs: paid, remaining, next due.
-- Recurring: monthly committed total, upcoming charges, missed or changed-amount flags.
+- Wealth distribution (section 9), Net worth after debts KPI, Net worth over time & stacked account balances from earliest snapshot, and account management.
+- Ongoing EMIs: paid, remaining, next due, projected payoff date, total monthly EMI burden (% of income), and combined payoff timeline chart.
+- Recurring: monthly committed split by subscription/bill, annualized cost, % of income, next-30-days upcoming timeline, missed/changed-amount flags.
 - Review queue (section 4).
 - Drag-and-drop import and export.
 - Stack: see section 14.

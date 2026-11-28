@@ -51,6 +51,7 @@ export interface DebtSummary {
   monthsLeft: number | null;
   lastPaidDate?: string;
   nextDueDate?: string;
+  projectedPayoffDate?: string;
   linkedCount: number;
   status: 'ongoing' | 'completed';
 }
@@ -236,6 +237,25 @@ export function computeDebtSummaries(
     const nextDueDate =
       !isCompleted && lastPaidDate ? addMonthsIso(lastPaidDate, 1) : undefined;
 
+    let projectedPayoffDate: string | undefined;
+    if (!isCompleted) {
+      let pace = 0;
+      if (linked.length >= 2) {
+        const firstDate = linked[0].date;
+        const m1 = Number(firstDate.slice(0, 4)) * 12 + Number(firstDate.slice(5, 7));
+        const m2 = Number(latest.date.slice(0, 4)) * 12 + Number(latest.date.slice(5, 7));
+        const spanMonths = Math.max(1, m2 - m1 + 1);
+        pace = paid > 0 ? paid / spanMonths : 0;
+      }
+      if (pace <= 0) pace = emiAmount;
+      const anchor = lastPaidDate || debt.start_date || todayIso();
+      if (pace > 0 && remaining > 0) {
+        projectedPayoffDate = addMonthsIso(anchor, Math.ceil(remaining / pace));
+      } else if (debt.start_date && debt.tenure_months && debt.tenure_months > 0) {
+        projectedPayoffDate = addMonthsIso(debt.start_date, debt.tenure_months);
+      }
+    }
+
     return {
       debt,
       paid,
@@ -245,6 +265,7 @@ export function computeDebtSummaries(
       monthsLeft,
       lastPaidDate,
       nextDueDate,
+      projectedPayoffDate,
       linkedCount: linked.length,
       status: isCompleted ? 'completed' : 'ongoing',
     };

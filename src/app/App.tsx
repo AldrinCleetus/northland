@@ -8,10 +8,15 @@ import {
   buildRuleFromTransaction,
   buildTransactionTags,
   bulkMoveTransactionsAccount,
-  computeDashboardStats,
+  computeDebtPayoffTimeline,
   computeDebtSummaries,
+  computeInsightsData,
+  computeOverviewInsights,
+  computeRecurringInsights,
   computeRecurringSummaries,
   computeWealthDistribution,
+  computeWealthTimeline,
+  countRangeMonths,
   createDefaultTransactionFilters,
   Dataset,
   DatasetFormat,
@@ -47,6 +52,7 @@ import {
 } from '../core';
 import { ImportExportBar } from './components/ImportExportBar';
 import { OverviewStats } from './components/OverviewStats';
+import { InsightsView } from './components/InsightsView';
 import { ReviewQueue } from './components/ReviewQueue';
 import { NewTransactionInput, TransactionsTable } from './components/TransactionsTable';
 import { RulesView } from './components/RulesView';
@@ -55,7 +61,15 @@ import { RecurringView } from './components/RecurringView';
 import { DebtsView } from './components/DebtsView';
 import { WealthView } from './components/WealthView';
 
-type TabId = 'overview' | 'review' | 'transactions' | 'rules' | 'recurring' | 'debts' | 'wealth';
+type TabId =
+  | 'overview'
+  | 'insights'
+  | 'review'
+  | 'transactions'
+  | 'rules'
+  | 'recurring'
+  | 'debts'
+  | 'wealth';
 
 function createEmptyDataset(): Dataset {
   return {
@@ -131,6 +145,10 @@ export const App: React.FC = () => {
 
   const [datePreset, setDatePreset] = useState('all');
   const [dateRange, setDateRange] = useState<DateRange>({});
+  const [comparePrevious, setComparePrevious] = useState(false);
+  const [reviewReasonRequest, setReviewReasonRequest] = useState<
+    { reason: string; seq: number } | undefined
+  >(undefined);
   const [recurringDraft, setRecurringDraft] = useState<Partial<RecurringEntry> | null>(null);
   const [savingPresetTx, setSavingPresetTx] = useState<Transaction | null>(null);
 
@@ -1101,9 +1119,32 @@ export const App: React.FC = () => {
     [dataset.transactions]
   );
 
-  const stats = useMemo(
-    () => computeDashboardStats(dataset.transactions, dateRange),
+  const handleOpenReview = (reason?: string) => {
+    setReviewReasonRequest((prev) => ({ reason: reason ?? 'all', seq: (prev?.seq ?? 0) + 1 }));
+    setActiveTab('review');
+  };
+
+  const overviewInsights = useMemo(
+    () => computeOverviewInsights(dataset.transactions, dateRange),
     [dataset.transactions, dateRange]
+  );
+
+  const insightsData = useMemo(
+    () => computeInsightsData(dataset.transactions, dateRange),
+    [dataset.transactions, dateRange]
+  );
+
+  const rangeMonths = useMemo(
+    () => countRangeMonths(dataset.transactions, dateRange),
+    [dataset.transactions, dateRange]
+  );
+
+  const monthlyIncomeInRange = useMemo(
+    () =>
+      rangeMonths > 0
+        ? overviewInsights.stats.totalIncome / rangeMonths
+        : overviewInsights.stats.totalIncome,
+    [overviewInsights.stats.totalIncome, rangeMonths]
   );
 
   const debtSummaries = useMemo(
@@ -1111,9 +1152,27 @@ export const App: React.FC = () => {
     [dataset.debts, dataset.transactions]
   );
 
+  const debtPayoffTimeline = useMemo(
+    () => computeDebtPayoffTimeline(debtSummaries),
+    [debtSummaries]
+  );
+
+  const totalRemainingDebt = useMemo(
+    () =>
+      debtSummaries
+        .filter((s) => s.status === 'ongoing')
+        .reduce((acc, s) => acc + s.remaining, 0),
+    [debtSummaries]
+  );
+
   const recurringSummaries = useMemo(
     () => computeRecurringSummaries(dataset.recurring, dataset.transactions),
     [dataset.recurring, dataset.transactions]
+  );
+
+  const recurringInsights = useMemo(
+    () => computeRecurringInsights(recurringSummaries, monthlyIncomeInRange),
+    [recurringSummaries, monthlyIncomeInRange]
   );
 
   const recurringSuggestions = useMemo(
@@ -1122,6 +1181,7 @@ export const App: React.FC = () => {
   );
 
   const wealth = useMemo(() => computeWealthDistribution(dataset), [dataset]);
+  const wealthTimeline = useMemo(() => computeWealthTimeline(dataset), [dataset]);
 
   const exportSummary = {
     newCount: changes.addedTxnIds.size,
@@ -1191,6 +1251,14 @@ export const App: React.FC = () => {
         </button>
         <button
           type="button"
+          className={`nav-tab ${activeTab === 'insights' ? 'active' : ''}`}
+          data-testid="tab-insights"
+          onClick={() => setActiveTab('insights')}
+        >
+          Insights
+        </button>
+        <button
+          type="button"
           className={`nav-tab ${activeTab === 'review' ? 'active' : ''}`}
           onClick={() => setActiveTab('review')}
         >
@@ -1241,15 +1309,36 @@ export const App: React.FC = () => {
 
       {activeTab === 'overview' && (
         <OverviewStats
-          stats={stats}
+          insights={overviewInsights}
           dateRange={dateRange}
           preset={datePreset}
+          comparePrevious={comparePrevious}
           onSelectPreset={handleSelectDatePreset}
           onChangeRange={(r) => {
             setDatePreset('custom');
             setDateRange(r);
           }}
+          onToggleComparePrevious={() => setComparePrevious((v) => !v)}
           onDrillDown={handleDrillDownToTransactions}
+          onOpenReview={handleOpenReview}
+        />
+      )}
+
+      {activeTab === 'insights' && (
+        <InsightsView
+          insights={insightsData}
+          dateRange={dateRange}
+          preset={datePreset}
+          comparePrevious={comparePrevious}
+          previousRange={overviewInsights.previousRange}
+          onSelectPreset={handleSelectDatePreset}
+          onChangeRange={(r) => {
+            setDatePreset('custom');
+            setDateRange(r);
+          }}
+          onToggleComparePrevious={() => setComparePrevious((v) => !v)}
+          onDrillDown={handleDrillDownToTransactions}
+          onOpenReview={handleOpenReview}
         />
       )}
 
@@ -1260,6 +1349,7 @@ export const App: React.FC = () => {
           accounts={dataset.accounts}
           debts={dataset.debts}
           recurring={dataset.recurring}
+          initialReasonFilter={reviewReasonRequest}
           onUpdateTx={updateTransaction}
           onConfirmTx={confirmTransaction}
           onConfirmMany={confirmMany}
@@ -1329,6 +1419,7 @@ export const App: React.FC = () => {
       {activeTab === 'recurring' && (
         <RecurringView
           summaries={recurringSummaries}
+          insights={recurringInsights}
           suggestions={recurringSuggestions}
           categories={dataset.categories}
           draftFromTx={recurringDraft}
@@ -1344,6 +1435,8 @@ export const App: React.FC = () => {
       {activeTab === 'debts' && (
         <DebtsView
           summaries={debtSummaries}
+          payoffTimeline={debtPayoffTimeline}
+          monthlyIncomeInRange={monthlyIncomeInRange}
           onAddDebt={handleAddDebt}
           onUpdateDebt={handleUpdateDebt}
           onToggleCompleted={handleToggleDebtCompleted}
@@ -1354,6 +1447,8 @@ export const App: React.FC = () => {
         <WealthView
           dataset={dataset}
           wealth={wealth}
+          timeline={wealthTimeline}
+          totalRemainingDebt={totalRemainingDebt}
           accountUndoLabel={accountUndo?.label ?? null}
           onAddSnapshot={handleAddSnapshot}
           onAddAccount={handleAddAccount}

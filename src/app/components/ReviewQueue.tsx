@@ -32,6 +32,7 @@ interface ReviewQueueProps {
   onQuickAddDebt: (name: string) => void;
   onQuickAddRecurring: (name: string, hint?: { amount?: number; category?: string; date?: string }) => void;
   onQuickAddCategory: (name: string) => void;
+  initialReasonFilter?: { reason: string; seq: number };
 }
 
 export const REASON_LABELS: Record<string, string> = {
@@ -84,6 +85,7 @@ interface ReviewRowProps {
   onQuickAddDebt: (name: string) => void;
   onQuickAddRecurring: (name: string, hint?: { amount?: number; category?: string; date?: string }) => void;
   onQuickAddCategory: (name: string) => void;
+  initialReasonFilter?: { reason: string; seq: number };
 }
 
 const ReviewRow: React.FC<ReviewRowProps> = React.memo(
@@ -483,10 +485,18 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({
   onQuickAddDebt,
   onQuickAddRecurring,
   onQuickAddCategory,
+  initialReasonFilter,
 }) => {
   const [search, setSearch] = useState('');
   const [monthFilter, setMonthFilter] = useState('all');
-  const [reasonFilter, setReasonFilter] = useState('all');
+  const [reasonFilter, setReasonFilter] = useState(initialReasonFilter?.reason || 'all');
+
+  useEffect(() => {
+    if (initialReasonFilter) {
+      setReasonFilter(initialReasonFilter.reason || 'all');
+      setPage(1);
+    }
+  }, [initialReasonFilter]);
   const [typeFilter, setTypeFilter] = useState('all');
   const [sortField, setSortField] = useState<ReviewSortField>('date');
   const [sortDir, setSortDir] = useState<ReviewSortDir>('desc');

@@ -1,10 +1,29 @@
 import React, { useState } from 'react';
 import { Pencil } from 'lucide-react';
-import { Debt, DebtSummary, todayIso } from '../../core';
-import { formatINR } from './OverviewStats';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  CATEGORY_COLOR_PALETTE,
+  Debt,
+  DebtPayoffPoint,
+  DebtSummary,
+  round2,
+  todayIso,
+} from '../../core';
+import { DARK_TOOLTIP_PROPS, formatINR } from './OverviewStats';
 
 interface DebtsViewProps {
   summaries: DebtSummary[];
+  payoffTimeline: DebtPayoffPoint[];
+  monthlyIncomeInRange: number;
   onAddDebt: (debt: Debt) => void;
   onUpdateDebt: (originalName: string, updated: Debt) => void;
   onToggleCompleted: (name: string) => void;
@@ -12,6 +31,8 @@ interface DebtsViewProps {
 
 export const DebtsView: React.FC<DebtsViewProps> = ({
   summaries,
+  payoffTimeline,
+  monthlyIncomeInRange,
   onAddDebt,
   onUpdateDebt,
   onToggleCompleted,
@@ -27,6 +48,9 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
   const ongoing = summaries.filter((s) => s.status === 'ongoing');
   const completed = summaries.filter((s) => s.status === 'completed');
   const totalRemaining = ongoing.reduce((acc, s) => acc + s.remaining, 0);
+  const totalMonthlyEmi = round2(ongoing.reduce((acc, s) => acc + s.emiAmount, 0));
+  const emiBurdenPct =
+    monthlyIncomeInRange > 0 ? round2((totalMonthlyEmi / monthlyIncomeInRange) * 100) : null;
 
   const resetForm = () => {
     setEditingOriginalName(null);
@@ -88,6 +112,13 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
             {completed.length}
           </div>
           <div className="kpi-sub">Paid off or marked completed</div>
+        </div>
+        <div className="kpi-card" data-testid="debt-emi-burden-card">
+          <div className="kpi-label">Monthly EMI Burden</div>
+          <div className="kpi-value">{formatINR(totalMonthlyEmi)}</div>
+          <div className="kpi-sub">
+            {emiBurdenPct !== null ? `${emiBurdenPct}% of monthly income` : 'No income in selected range'}
+          </div>
         </div>
       </div>
 
@@ -173,6 +204,7 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
               <th className="num">EMI</th>
               <th className="num">Months Left</th>
               <th>Next Due</th>
+              <th>Projected Payoff</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
@@ -207,6 +239,7 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
                 <td className="num">{s.emiAmount > 0 ? formatINR(s.emiAmount) : '—'}</td>
                 <td className="num">{s.monthsLeft !== null ? s.monthsLeft : '—'}</td>
                 <td>{s.nextDueDate ?? '—'}</td>
+                <td className="muted">{s.projectedPayoffDate ?? '—'}</td>
                 <td>
                   <span className={`badge ${s.status === 'completed' ? 'badge-ok' : 'badge-warn'}`}>
                     {s.status}
@@ -234,6 +267,41 @@ export const DebtsView: React.FC<DebtsViewProps> = ({
             ))}
           </tbody>
         </table>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }} data-testid="debt-payoff-timeline-chart">
+        <h3 style={{ margin: '0 0 10px', fontSize: '0.96rem' }}>
+          Combined Payoff Timeline (Projected Remaining Balance)
+        </h3>
+        {payoffTimeline.length === 0 ? (
+          <div className="empty-state">No ongoing debts with remaining balances to project.</div>
+        ) : (
+          <ResponsiveContainer width="100%" height={260}>
+            <AreaChart data={payoffTimeline}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#25324a" />
+              <XAxis dataKey="month" stroke="#93a3be" fontSize={12} />
+              <YAxis stroke="#93a3be" fontSize={12} />
+              <Tooltip {...DARK_TOOLTIP_PROPS} formatter={(val) => formatINR(Number(val))} />
+              <Legend />
+              {ongoing
+                .filter((s) => s.remaining > 0)
+                .map((s, idx) => {
+                  const color = CATEGORY_COLOR_PALETTE[idx % CATEGORY_COLOR_PALETTE.length];
+                  return (
+                    <Area
+                      key={s.debt.name}
+                      type="monotone"
+                      dataKey={s.debt.name}
+                      stackId="debt"
+                      stroke={color}
+                      fill={color}
+                      fillOpacity={0.35}
+                    />
+                  );
+                })}
+            </AreaChart>
+          </ResponsiveContainer>
+        )}
       </div>
     </div>
   );
