@@ -1,0 +1,29 @@
+# Dependencies, builds & test outputs
+node_modules/
+dist/
+playwright-report/
+test-results/
+*.log
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Real personal financial exports & statements (never commit)
+Finance/
+output/
+newww/
+phonepe/
+gpay/
+exports/
+data/
+904ba2a5-*
+*ExportBlock*
+*_all.csv
+*.zip
+*.xlsx
+*.xls
+*.csv
+*.pdf
