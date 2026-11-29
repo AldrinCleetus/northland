@@ -37,6 +37,7 @@ interface ReviewQueueProps {
 }
 
 export const REASON_LABELS: Record<string, string> = {
+  high_confidence: 'High confidence (ready to approve)',
   possible_duplicate: 'Possible duplicate',
   over_5000: 'Over ₹5,000',
   ultima_review: 'Ultima (needs rule)',
@@ -806,6 +807,27 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({
         </select>
 
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          {filtered.some((t) => t.reviewReason === 'high_confidence') && (
+            <button
+              type="button"
+              className="btn btn-sm btn-success"
+              data-testid="approve-high-confidence-btn"
+              onClick={() => {
+                const hiIds = filtered
+                  .filter((t) => t.reviewReason === 'high_confidence')
+                  .map((t) => t.id);
+                onConfirmMany(hiIds);
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  hiIds.forEach((id) => next.delete(id));
+                  return next;
+                });
+              }}
+            >
+              <Check size={14} /> Approve High-Confidence (
+              {filtered.filter((t) => t.reviewReason === 'high_confidence').length})
+            </button>
+          )}
           {filtered.length > paged.length && (
             <button type="button" className="btn btn-sm" onClick={selectAllFiltered}>
               Select all {filtered.length} filtered

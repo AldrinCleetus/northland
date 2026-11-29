@@ -14,6 +14,7 @@ import {
   normalizeUtrForDedupe,
   pairDualLegTransfers,
   parseStatementFile,
+  queuePhonePeForReview,
   xlsxBytesToDataset,
   zipBytesToDataset,
 } from '../core';
@@ -240,5 +241,27 @@ describe('PhonePe normalization, longest-match, UTR leading-zero dedupe, unruled
     expect(nextCredit.type).toBe('income');
     expect(nextCredit.source).toBe('Family');
     expect(nextCredit.status).toBe('auto');
+  });
+
+  it('queues high-confidence PhonePe rows into review with high_confidence reason while keeping non-PhonePe rows untouched', () => {
+    const autoPhonePe = {
+      id: 'pp:1',
+      tags: ['finance', 'expense'],
+      date: '2026-11-20',
+      amount: 149,
+      type: 'expense' as const,
+      name: 'Spotify Premium',
+      category: 'Digital Assets and Services',
+      account: 'Main',
+      origin: 'phonepe' as const,
+      status: 'auto' as const,
+    };
+    const queued = queuePhonePeForReview(autoPhonePe);
+    expect(queued.status).toBe('review');
+    expect(queued.reviewReason).toBe('high_confidence');
+    expect(queued.name).toBe('Spotify Premium');
+
+    const manualRow = { ...autoPhonePe, id: 'm:1', origin: 'manual' as const, status: 'confirmed' as const };
+    expect(queuePhonePeForReview(manualRow)).toEqual(manualRow);
   });
 });

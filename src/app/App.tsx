@@ -34,6 +34,7 @@ import {
   mergeAccounts,
   pairDualLegTransfers,
   parseStatementFile,
+  queuePhonePeForReview,
   RecurringEntry,
   renameAccount,
   resolveTransferTargetByDigits,
@@ -233,7 +234,9 @@ export const App: React.FC = () => {
         recurring: dataset.recurring,
       };
 
-      const processedNew = paired.incoming.map((tx) => applyRulesToTransaction(tx, ruleCtx));
+      const processedNew = paired.incoming
+        .map((tx) => applyRulesToTransaction(tx, ruleCtx))
+        .map(queuePhonePeForReview);
       const updatedExistingMap = new Map(paired.updatedExisting.map((t) => [t.id, t]));
 
       setDataset((prev) => ({
@@ -1070,17 +1073,19 @@ export const App: React.FC = () => {
       const nextTxns = prev.transactions.map((tx) => {
         if (tx.instrument !== rawInstrument && tx.account !== rawInstrument) return tx;
         touchedIds.push(tx.id);
-        const remapped = applyRulesToTransaction(
-          {
-            ...tx,
-            account: rawInstrument,
-            instrument: rawInstrument,
-            reviewReason:
-              tx.reviewReason === 'unknown_account' || tx.reviewReason === 'ambiguous_account'
-                ? undefined
-                : tx.reviewReason,
-          },
-          ruleCtx
+        const remapped = queuePhonePeForReview(
+          applyRulesToTransaction(
+            {
+              ...tx,
+              account: rawInstrument,
+              instrument: rawInstrument,
+              reviewReason:
+                tx.reviewReason === 'unknown_account' || tx.reviewReason === 'ambiguous_account'
+                  ? undefined
+                  : tx.reviewReason,
+            },
+            ruleCtx
+          )
         );
         return remapped;
       });

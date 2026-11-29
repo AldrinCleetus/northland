@@ -68,19 +68,21 @@ test('import -> review -> export (new_only + everything zip & xlsx) with zero ne
     await page.getByTestId('dataset-file-input').setInputFiles(initialZipPath);
     await expect(page.getByTestId('status-banner')).toContainText('Loaded 5 transactions');
 
-    // 2. Import PhonePe CSV statement
+    // 2. Import PhonePe CSV statement (all new PhonePe rows enter Review Queue including high-confidence)
     await page.getByTestId('statement-file-input').setInputFiles(phonepeCsvPath);
     await expect(page.getByTestId('status-banner')).toContainText(
-      'Read 7 rows · 4 new · 1 duplicates skipped · 2 in review · 1 cash skipped'
+      'Read 7 rows · 4 new · 1 duplicates skipped · 4 in review · 1 cash skipped'
     );
     await expect(page.getByTestId('status-banner')).toContainText('1 dual-leg transfer(s) paired');
 
-    // 3. Review Queue should have Ultima + unknown_account Spotify -> add account for instrument & save rule
-    await expect(page.getByTestId('review-count-badge')).toHaveText('2');
+    // 3. Review Queue should have all 4 PhonePe rows (paired transfer + SPOTIFY + Ultima + unknown_account SPOTIFY)
+    await expect(page.getByTestId('review-count-badge')).toHaveText('4');
     await page.getByRole('button', { name: 'Add account for this instrument' }).click();
     await page.getByLabel('New account name for instrument').fill('NewWallet');
     await page.getByRole('button', { name: 'Save & Remap Rows' }).click();
-    // Remapping high-confidence SPOTIFY with NewWallet auto-resolves it, leaving only Ultima!
+    // Remapping keeps PhonePe rows in review as high-confidence ready to approve
+    await expect(page.getByTestId('review-count-badge')).toHaveText('4');
+    await page.getByTestId('approve-high-confidence-btn').click();
     await expect(page.getByTestId('review-count-badge')).toHaveText('1');
     await page.getByRole('button', { name: 'Save Rule' }).click();
     await expect(page.getByTestId('review-count-badge')).toHaveCount(0);

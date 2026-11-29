@@ -727,3 +727,16 @@ export function applyRulesToReviewRows(
 
   return { transactions: nextTransactions, updatedIds };
 }
+
+/**
+ * Ensure all newly imported PhonePe statement rows land in the Review Queue
+ * (even high-confidence rule matches & paired transfers) so users can tweak or approve them.
+ */
+export function queuePhonePeForReview(tx: Transaction): Transaction {
+  if (tx.origin !== 'phonepe' || tx.status === 'review') return tx;
+  return {
+    ...tx,
+    status: 'review',
+    reviewReason: tx.reviewReason ?? 'high_confidence',
+  };
+}
