@@ -173,6 +173,52 @@ const KNOWN_TXN_KEYS = new Set([
   'notes',
 ]);
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function localTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function resolveAutoReferenceDate(preferredDate?: string): string {
+  if (preferredDate && ISO_DATE_RE.test(preferredDate.trim())) {
+    return preferredDate.trim();
+  }
+  return localTodayIso();
+}
+
+/**
+ * Strip a trailing `## Auto Reference\n\n- [[YYYY-MM-DD]]` section from a parsed body
+ * so repeated parse -> serialize round-trips preserve user content without duplicating it.
+ */
+export function stripAutoReferenceSection(body: string): string {
+  const stripped = body.replace(
+    /(?:\r?\n)*## Auto Reference\r?\n\s*-\s*\[\[\d{4}-\d{2}-\d{2}\]\]\s*$/i,
+    ''
+  );
+  return stripped.trim() === '' ? '' : `${stripped.trimEnd()}\n`;
+}
+
+/**
+ * Append the required `## Auto Reference\n\n- [[YYYY-MM-DD]]` footer to any generated markdown body.
+ */
+export function appendAutoReferenceSection(body: string, preferredDate?: string): string {
+  const clean = stripAutoReferenceSection(body).trimEnd();
+  const block = `## Auto Reference\n\n- [[${resolveAutoReferenceDate(preferredDate)}]]`;
+  return clean ? `${clean}\n\n${block}\n` : `${block}\n`;
+}
+
+function serializeMarkdownWithAutoRef(
+  frontmatter: Record<string, unknown>,
+  body: string | undefined,
+  preferredDate?: string
+): string {
+  return serializeMarkdown(frontmatter, appendAutoReferenceSection(body ?? '', preferredDate));
+}
+
 export function serializeTransactionMarkdown(tx: Transaction): string {
   const tags = buildTransactionTags(tx);
   const fm: Record<string, unknown> = {
@@ -198,11 +244,12 @@ export function serializeTransactionMarkdown(tx: Transaction): string {
     status: tx.status,
     notes: tx.notes,
   };
-  return serializeMarkdown(fm, tx.body ?? '');
+  return serializeMarkdownWithAutoRef(fm, tx.body, tx.date);
 }
 
 export function parseTransactionMarkdown(content: string, relativePath: string): Transaction {
-  const { frontmatter, body } = parseMarkdown(content);
+  const { frontmatter, body: rawBody } = parseMarkdown(content);
+  const body = stripAutoReferenceSection(rawBody);
   const extraFrontmatter: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(frontmatter)) {
     if (!KNOWN_TXN_KEYS.has(k)) {
@@ -278,11 +325,12 @@ export function serializeDebtMarkdown(debt: Debt): string {
     tenure_months: debt.tenure_months,
     completed: debt.completed,
   };
-  return serializeMarkdown(fm, debt.body ?? '');
+  return serializeMarkdownWithAutoRef(fm, debt.body, debt.start_date);
 }
 
 export function parseDebtMarkdown(content: string, relativePath: string): Debt {
-  const { frontmatter, body } = parseMarkdown(content);
+  const { frontmatter, body: rawBody } = parseMarkdown(content);
+  const body = stripAutoReferenceSection(rawBody);
   const fileBase = relativePath.replace(/^.*\//, '').replace(/\.md$/i, '');
   const rawTags = Array.isArray(frontmatter.tags) ? frontmatter.tags.map(String) : [];
   const startRaw = frontmatter.start_date instanceof Date
@@ -315,11 +363,12 @@ export function serializeRecurringMarkdown(rec: RecurringEntry): string {
     ended: rec.ended,
     category: rec.category,
   };
-  return serializeMarkdown(fm, rec.body ?? '');
+  return serializeMarkdownWithAutoRef(fm, rec.body, rec.started);
 }
 
 export function parseRecurringMarkdown(content: string, relativePath: string): RecurringEntry {
-  const { frontmatter, body } = parseMarkdown(content);
+  const { frontmatter, body: rawBody } = parseMarkdown(content);
+  const body = stripAutoReferenceSection(rawBody);
   const fileBase = relativePath.replace(/^.*\//, '').replace(/\.md$/i, '');
   const rawTags = Array.isArray(frontmatter.tags) ? frontmatter.tags.map(String) : [];
   const startedRaw = frontmatter.started instanceof Date
@@ -387,7 +436,7 @@ export function ensureLinkedNotesExist(dataset: Dataset): Dataset {
   };
 }
 
-function serializePresetsConfigMarkdown(dataset: Dataset): string {
+function serializePresetsConfigMarkdown(dataset: Dataset, refDate: string): string {
   const presets = (dataset.presets ?? []).map((p) => ({
     label: p.label,
     ...(p.type ? { type: p.type } : {}),
@@ -402,10 +451,70 @@ function serializePresetsConfigMarkdown(dataset: Dataset): string {
     ...(p.notes ? { notes: p.notes } : {}),
     ...(p.tags && p.tags.length > 0 ? { tags: p.tags } : {}),
   }));
-  return serializeMarkdown(
+  return serializeMarkdownWithAutoRef(
     { tags: buildConfigTags(dataset.configTags?.presets), presets },
-    dataset.configBodies?.presets ?? ''
+    dataset.configBodies?.presets,
+    refDate
   );
+}
+
+function writeConfigFiles(
+  files: Map<string, string>,
+  basePrefix: string,
+  dataset: Dataset,
+  refDate: string
+): void {
+  const latestSnapshotDate =
+    dataset.snapshots.reduce((max, s) => (s.date > max ? s.date : max), '') || refDate;
+
+  files.set(
+    `${basePrefix}_config/accounts.md`,
+    serializeMarkdownWithAutoRef(
+      { tags: buildConfigTags(dataset.configTags?.accounts), accounts: dataset.accounts },
+      dataset.configBodies?.accounts,
+      refDate
+    )
+  );
+  files.set(
+    `${basePrefix}_config/categories.md`,
+    serializeMarkdownWithAutoRef(
+      { tags: buildConfigTags(dataset.configTags?.categories), categories: dataset.categories },
+      dataset.configBodies?.categories,
+      refDate
+    )
+  );
+  files.set(
+    `${basePrefix}_config/rules.md`,
+    serializeMarkdownWithAutoRef(
+      {
+        tags: buildConfigTags(dataset.configTags?.rules),
+        rules: dataset.rules.map((r) => ({
+          match: r.match,
+          name: r.name,
+          category: r.category,
+          confidence: r.confidence,
+          ...(r.enabled === false ? { enabled: false } : {}),
+          ...(r.type ? { type: r.type } : {}),
+          ...(r.debt ? { debt: toWikilink(r.debt) } : {}),
+          ...(r.recurring ? { recurring: toWikilink(r.recurring) } : {}),
+          ...(r.account ? { account: r.account } : {}),
+          ...(r.to_account ? { to_account: r.to_account } : {}),
+          ...(r.source ? { source: r.source } : {}),
+        })),
+      },
+      dataset.configBodies?.rules,
+      refDate
+    )
+  );
+  files.set(
+    `${basePrefix}_config/snapshots.md`,
+    serializeMarkdownWithAutoRef(
+      { tags: buildConfigTags(dataset.configTags?.snapshots), snapshots: dataset.snapshots },
+      dataset.configBodies?.snapshots,
+      latestSnapshotDate
+    )
+  );
+  files.set(`${basePrefix}_config/presets.md`, serializePresetsConfigMarkdown(dataset, refDate));
 }
 
 function allocateTransactionRelativePaths(
@@ -479,53 +588,10 @@ export function datasetToFileMap(
   const files = new Map<string, string>();
   const prefix = 'Finance/';
   const relPaths = allocateTransactionRelativePaths(dataset, changes?.addedTxnIds);
+  const configRefDate = localTodayIso();
 
   if (mode === 'everything' || !changes) {
-    // Config files
-    files.set(
-      `${prefix}_config/accounts.md`,
-      serializeMarkdown(
-        { tags: buildConfigTags(dataset.configTags?.accounts), accounts: dataset.accounts },
-        dataset.configBodies?.accounts ?? ''
-      )
-    );
-    files.set(
-      `${prefix}_config/categories.md`,
-      serializeMarkdown(
-        { tags: buildConfigTags(dataset.configTags?.categories), categories: dataset.categories },
-        dataset.configBodies?.categories ?? ''
-      )
-    );
-    files.set(
-      `${prefix}_config/rules.md`,
-      serializeMarkdown(
-        {
-          tags: buildConfigTags(dataset.configTags?.rules),
-          rules: dataset.rules.map((r) => ({
-            match: r.match,
-            name: r.name,
-            category: r.category,
-            confidence: r.confidence,
-            ...(r.enabled === false ? { enabled: false } : {}),
-            ...(r.type ? { type: r.type } : {}),
-            ...(r.debt ? { debt: toWikilink(r.debt) } : {}),
-            ...(r.recurring ? { recurring: toWikilink(r.recurring) } : {}),
-            ...(r.account ? { account: r.account } : {}),
-            ...(r.to_account ? { to_account: r.to_account } : {}),
-            ...(r.source ? { source: r.source } : {}),
-          })),
-        },
-        dataset.configBodies?.rules ?? ''
-      )
-    );
-    files.set(
-      `${prefix}_config/snapshots.md`,
-      serializeMarkdown(
-        { tags: buildConfigTags(dataset.configTags?.snapshots), snapshots: dataset.snapshots },
-        dataset.configBodies?.snapshots ?? ''
-      )
-    );
-    files.set(`${prefix}_config/presets.md`, serializePresetsConfigMarkdown(dataset));
+    writeConfigFiles(files, prefix, dataset, configRefDate);
 
     for (const debt of dataset.debts) {
       const rel = buildDebtRelativePath(debt);
@@ -575,50 +641,7 @@ export function datasetToFileMap(
   }
 
   if (changes.configChanged) {
-    files.set(
-      `${prefix}_updated/_config/accounts.md`,
-      serializeMarkdown(
-        { tags: buildConfigTags(dataset.configTags?.accounts), accounts: dataset.accounts },
-        dataset.configBodies?.accounts ?? ''
-      )
-    );
-    files.set(
-      `${prefix}_updated/_config/categories.md`,
-      serializeMarkdown(
-        { tags: buildConfigTags(dataset.configTags?.categories), categories: dataset.categories },
-        dataset.configBodies?.categories ?? ''
-      )
-    );
-    files.set(
-      `${prefix}_updated/_config/rules.md`,
-      serializeMarkdown(
-        {
-          tags: buildConfigTags(dataset.configTags?.rules),
-          rules: dataset.rules.map((r) => ({
-            match: r.match,
-            name: r.name,
-            category: r.category,
-            confidence: r.confidence,
-            ...(r.enabled === false ? { enabled: false } : {}),
-            ...(r.type ? { type: r.type } : {}),
-            ...(r.debt ? { debt: toWikilink(r.debt) } : {}),
-            ...(r.recurring ? { recurring: toWikilink(r.recurring) } : {}),
-            ...(r.account ? { account: r.account } : {}),
-            ...(r.to_account ? { to_account: r.to_account } : {}),
-            ...(r.source ? { source: r.source } : {}),
-          })),
-        },
-        dataset.configBodies?.rules ?? ''
-      )
-    );
-    files.set(
-      `${prefix}_updated/_config/snapshots.md`,
-      serializeMarkdown(
-        { tags: buildConfigTags(dataset.configTags?.snapshots), snapshots: dataset.snapshots },
-        dataset.configBodies?.snapshots ?? ''
-      )
-    );
-    files.set(`${prefix}_updated/_config/presets.md`, serializePresetsConfigMarkdown(dataset));
+    writeConfigFiles(files, `${prefix}_updated/`, dataset, configRefDate);
   }
 
   return files;
@@ -648,7 +671,7 @@ export function fileMapToDataset(files: Map<string, string>): Dataset {
     const content = files.get(rawPath) ?? '';
     if (rel === '_config/accounts.md') {
       const { frontmatter, body } = parseMarkdown(content);
-      configBodies.accounts = body;
+      configBodies.accounts = stripAutoReferenceSection(body);
       configTags.accounts = Array.isArray(frontmatter.tags) ? frontmatter.tags.map(String) : undefined;
       if (Array.isArray(frontmatter.accounts)) {
         accounts = frontmatter.accounts
@@ -662,14 +685,14 @@ export function fileMapToDataset(files: Map<string, string>): Dataset {
       }
     } else if (rel === '_config/categories.md') {
       const { frontmatter, body } = parseMarkdown(content);
-      configBodies.categories = body;
+      configBodies.categories = stripAutoReferenceSection(body);
       configTags.categories = Array.isArray(frontmatter.tags) ? frontmatter.tags.map(String) : undefined;
       if (Array.isArray(frontmatter.categories)) {
         categories = frontmatter.categories.map((c) => String(c).trim()).filter(Boolean);
       }
     } else if (rel === '_config/rules.md') {
       const { frontmatter, body } = parseMarkdown(content);
-      configBodies.rules = body;
+      configBodies.rules = stripAutoReferenceSection(body);
       configTags.rules = Array.isArray(frontmatter.tags) ? frontmatter.tags.map(String) : undefined;
       if (Array.isArray(frontmatter.rules)) {
         rules = frontmatter.rules
@@ -691,7 +714,7 @@ export function fileMapToDataset(files: Map<string, string>): Dataset {
       }
     } else if (rel === '_config/snapshots.md') {
       const { frontmatter, body } = parseMarkdown(content);
-      configBodies.snapshots = body;
+      configBodies.snapshots = stripAutoReferenceSection(body);
       configTags.snapshots = Array.isArray(frontmatter.tags) ? frontmatter.tags.map(String) : undefined;
       if (Array.isArray(frontmatter.snapshots)) {
         snapshots = frontmatter.snapshots
@@ -705,7 +728,7 @@ export function fileMapToDataset(files: Map<string, string>): Dataset {
       }
     } else if (rel === '_config/presets.md') {
       const { frontmatter, body } = parseMarkdown(content);
-      configBodies.presets = body;
+      configBodies.presets = stripAutoReferenceSection(body);
       configTags.presets = Array.isArray(frontmatter.tags) ? frontmatter.tags.map(String) : undefined;
       if (Array.isArray(frontmatter.presets)) {
         presets = frontmatter.presets

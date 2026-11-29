@@ -127,5 +127,36 @@ Had coffee with friends.
     const out = serializeTransactionMarkdown(parsed);
     expect(out).toContain('tags: [finance, expense, trip, custom-vacation]');
     expect(out).toContain('Had coffee with friends.');
+    expect(out.endsWith('\n\n## Auto Reference\n\n- [[2026-11-01]]\n')).toBe(true);
+  });
+
+  it('appends ## Auto Reference with the appropriate date to every generated .md file without duplicating on round-trips', () => {
+    const ds = createSyntheticDataset();
+    const files1 = datasetToFileMap(ds, 'everything');
+    expect(files1.size).toBeGreaterThan(0);
+
+    for (const [path, content] of files1.entries()) {
+      expect(content, `${path} must end with ## Auto Reference`).toMatch(
+        /\n\n## Auto Reference\n\n- \[\[\d{4}-\d{2}-\d{2}\]\]\n$/
+      );
+      const count = (content.match(/## Auto Reference/g) ?? []).length;
+      expect(count, `${path} must have exactly one Auto Reference block`).toBe(1);
+    }
+
+    // Specific date checks per note type
+    const oct5Tx = ds.transactions.find((t) => t.utr === 'UTR1001')!;
+    const lunchEntry = Array.from(files1.entries()).find(([p]) => p.includes(oct5Tx.name))!;
+    expect(lunchEntry[1].endsWith(`\n\n## Auto Reference\n\n- [[${oct5Tx.date}]]\n`)).toBe(true);
+
+    const snapEntry = files1.get('Finance/_config/snapshots.md')!;
+    expect(snapEntry.endsWith('\n\n## Auto Reference\n\n- [[2026-10-01]]\n')).toBe(true);
+
+    // Round-trip back and re-serialize: still exactly 1 Auto Reference block per file
+    const parsed = fileMapToDataset(files1);
+    const files2 = datasetToFileMap(parsed, 'everything');
+    for (const [path, content] of files2.entries()) {
+      const count = (content.match(/## Auto Reference/g) ?? []).length;
+      expect(count, `${path} after round-trip`).toBe(1);
+    }
   });
 });

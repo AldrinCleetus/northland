@@ -51,7 +51,7 @@ notes: ""
 ```
 
 Filename: `YYYY-MM-DD <name>.md` (sanitized, capped at 80 chars, fallback `Transaction`; collisions append ` 2`, ` 3`, ... checked case-insensitively against all existing + new notes). Existing files keep their paths forever. Strip all Notion UUIDs.
-Body of the md is free text. The app ignores it and preserves it on export.
+Body of the md preserves any user free text and appends the required footer at the bottom of every generated `.md` note (`## Auto Reference\n\n- [[YYYY-MM-DD]]` using each note's appropriate date).
 
 ### 3.2 Config files (`_config/` in the zip, one sheet each in Excel)
 
