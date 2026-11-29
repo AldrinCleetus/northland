@@ -324,7 +324,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
           type="text"
           aria-label="Search transactions"
           data-testid="tx-search-input"
-          placeholder="Search name, counterparty, notes..."
+          placeholder="Search name, payee, notes, amount..."
           value={filters.search}
           onChange={(e) => updateFilter({ search: e.target.value })}
           style={{ minWidth: 210 }}

@@ -265,6 +265,14 @@ describe('Transaction filters and sorting', () => {
       ds.accounts
     );
     expect(byKind.rows.map((r) => r.id)).toEqual(['t2']);
+
+    // Search by amount (raw and formatted with comma / ₹)
+    expect(
+      filterAndSortTransactions(ds.transactions, { ...base, search: '1500' }).rows.map((r) => r.id)
+    ).toEqual(['t2']);
+    expect(
+      filterAndSortTransactions(ds.transactions, { ...base, search: '₹1,500' }).rows.map((r) => r.id)
+    ).toEqual(['t2']);
   });
 });
 

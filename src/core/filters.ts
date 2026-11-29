@@ -42,12 +42,42 @@ export function createDefaultTransactionFilters(): TransactionFilterState {
   };
 }
 
+/**
+ * Match a free-text query against transaction text fields and formatted/raw amount.
+ */
+export function matchesTransactionSearch(tx: Transaction, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+
+  if (
+    tx.name.toLowerCase().includes(q) ||
+    (tx.counterparty ?? '').toLowerCase().includes(q) ||
+    (tx.notes ?? '').toLowerCase().includes(q) ||
+    tx.category.toLowerCase().includes(q) ||
+    (tx.instrument ?? '').toLowerCase().includes(q) ||
+    (tx.debt ?? '').toLowerCase().includes(q) ||
+    (tx.recurring ?? '').toLowerCase().includes(q) ||
+    (tx.source ?? '').toLowerCase().includes(q)
+  ) {
+    return true;
+  }
+
+  const rawAmt = String(tx.amount);
+  if (rawAmt.includes(q)) return true;
+
+  const cleanAmtQuery = q.replace(/[₹,\s]/g, '');
+  if (cleanAmtQuery && /^\d+(\.\d*)?$/.test(cleanAmtQuery)) {
+    return rawAmt.includes(cleanAmtQuery) || tx.amount.toFixed(2).includes(cleanAmtQuery);
+  }
+
+  return false;
+}
+
 export function filterTransactions(
   transactions: Transaction[],
   f: TransactionFilterState,
   accounts: Account[] = []
 ): Transaction[] {
-  const q = f.search.trim().toLowerCase();
   const minAmt = f.amountMin.trim() !== '' ? Number(f.amountMin) : null;
   const maxAmt = f.amountMax.trim() !== '' ? Number(f.amountMax) : null;
   const kindFilter = f.accountKind && f.accountKind !== 'all' ? f.accountKind : null;
@@ -79,14 +109,7 @@ export function filterTransactions(
     }
     if (minAmt !== null && Number.isFinite(minAmt) && tx.amount < minAmt) return false;
     if (maxAmt !== null && Number.isFinite(maxAmt) && tx.amount > maxAmt) return false;
-    if (q) {
-      const hit =
-        tx.name.toLowerCase().includes(q) ||
-        (tx.counterparty ?? '').toLowerCase().includes(q) ||
-        (tx.notes ?? '').toLowerCase().includes(q) ||
-        tx.category.toLowerCase().includes(q);
-      if (!hit) return false;
-    }
+    if (!matchesTransactionSearch(tx, f.search)) return false;
     return true;
   });
 }

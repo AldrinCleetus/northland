@@ -4,6 +4,7 @@ import {
   Account,
   AccountKind,
   Debt,
+  matchesTransactionSearch,
   RecurringEntry,
   resolveTransferTargetByDigits,
   Transaction,
@@ -554,20 +555,13 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({
   );
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
     const list = reviewTransactions.filter((tx) => {
       if (monthFilter !== 'all' && !tx.date.startsWith(monthFilter)) return false;
       if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
       if (reasonFilter !== 'all' && (tx.reviewReason ?? 'needs_review') !== reasonFilter) {
         return false;
       }
-      if (!q) return true;
-      return (
-        tx.name.toLowerCase().includes(q) ||
-        (tx.counterparty ?? '').toLowerCase().includes(q) ||
-        tx.category.toLowerCase().includes(q) ||
-        (tx.instrument ?? '').toLowerCase().includes(q)
-      );
+      return matchesTransactionSearch(tx, search);
     });
     const mult = sortDir === 'asc' ? 1 : -1;
     return list.slice().sort((a, b) => {
@@ -761,7 +755,7 @@ export const ReviewQueue: React.FC<ReviewQueueProps> = ({
         <input
           type="text"
           aria-label="Filter review queue"
-          placeholder="Search payee, name, category..."
+          placeholder="Search payee, name, category, amount..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{ minWidth: 210 }}
