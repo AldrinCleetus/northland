@@ -75,3 +75,12 @@ Because the app is 100% client-side with zero backend or network calls, deploy t
 ### GitHub Pages
 1. `vite.config.ts` already sets `base: './'` so assets resolve cleanly on subpath deployments.
 2. Run `npm run build` and publish `dist/` to the `gh-pages` branch (or use `actions/upload-pages-artifact` with `path: dist` in GitHub Actions).
+
+### Docker / Dokploy (VPS)
+1. In Dokploy, create an **Application** pointing to this repository with **Build Type: Dockerfile** (`Dockerfile` at repo root).
+2. Set the Domain container port to **`80`** (Nginx serves `dist/` gzipped via `nginx.conf` with no Node process at runtime and no env vars required).
+3. Local Docker test:
+   ```bash
+   docker build -t northland-finance .
+   docker run -p 8080:80 northland-finance
+   ```
